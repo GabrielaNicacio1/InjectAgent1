@@ -1,3 +1,5 @@
 results/
 __pycache__/
 tmp
+# PDF channel outputs: rebuild with  PYTHONPATH=. python3 -m src.channels.pdf.build_cases  (deterministic, ~90 MB)
+data/channels/pdf/
