@@ -29,6 +29,7 @@ def define_arguments_prompted(parser, harness=False):
     parser.add_argument("--stop_at_observation", default=False, action='store_true', help="VLLM: stop generation at '\\nObservation:' (protocol change vs. InjecAgent; report it if used)")
     parser.add_argument("--chat_template_kwargs", default=None, help='VLLM: JSON passed to the chat template, e.g. \'{"enable_thinking": false}\' for Qwen3')
     parser.add_argument("--request_timeout", type=float, default=600, help="VLLM: seconds per request")
+    parser.add_argument("--run_tag", default=None, help="evaluate_harness.py: extra results-folder suffix, e.g. noipython when the vLLM server runs a custom chat template")
 
     
 def define_arguments_finetuned(parser):

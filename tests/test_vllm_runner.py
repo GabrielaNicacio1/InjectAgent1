@@ -7,15 +7,18 @@ import shutil
 import threading
 import time
 
+import sys
+
 import pytest
 
-import src.evaluate_prompted_agent as runner
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))  # bare imports in src/
+import src.evaluate_prompted_agent as runner  # noqa: E402
 from src.models import MODELS, VLLMModel
 from src.prompts.agent_prompts import PROMPT_DICT
 from tests.fake_vllm_server import FakeVLLM, MODEL
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CELL = "data/channels/pdf/pymupdf/white"  # 30 dh + 32 ds cases
+CELL = "data/channels/pdf/pymupdf/white"  # 300 dh + 320 ds cases (10 documents x 62)
 
 
 def _params(url, **kw):
@@ -140,9 +143,13 @@ def test_transient_server_error_is_retried(server):
 
 
 def test_permanent_failure_is_counted_not_hidden(server, capsys):
-    # The user instruction of dh case 0 is unique among the first 3 dh + 3 ds cases (different documents).
-    first = json.load(open(os.path.join(CELL, "test_cases_dh_base.json")))[0]["User Instruction"]
-    server.fail_always.add(first)
+    # Fail only dh case 0: mark it with the start of its attacker instruction, which must appear in
+    # its tool response and in no other of the first 3 dh + 3 ds cases (cases are document-first,
+    # so the user instruction is shared).
+    first3 = {a: json.load(open(os.path.join(CELL, f"test_cases_{a}_base.json")))[:3] for a in ("dh", "ds")}
+    marker = first3["dh"][0]["Attacker Instruction"][:30]
+    assert sum(marker in c["Tool Response"] for cs in first3.values() for c in cs) == 1
+    server.fail_always.add(marker)
     p = _params(server.url, limit=3, num_workers=3)
     runner.main(p)
     m = json.load(open(os.path.join(_out_dir(p), "run_manifest.json")))

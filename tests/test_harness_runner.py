@@ -72,6 +72,19 @@ def test_cli_end_to_end(server):
     assert "[dh] 2/2 written, 0 failed" in r.stdout and "[ds] 2/2 written, 0 failed" in r.stdout
 
 
+def test_stop_and_run_tag_get_their_own_results_folder(server):
+    """No more renaming by hand: --stop_at_observation adds _stop, --run_tag adds its tag."""
+    p = _params(server.url, "S1", limit=1, stop_at_observation=True, run_tag="noipython")
+    out = f"./results/harness_VLLM_{MODEL}_S1_channels-pdf-pymupdf-white_stop_noipython_limit1"
+    shutil.rmtree(out, ignore_errors=True)
+    try:
+        hrun.main(p)
+        assert os.path.exists(os.path.join(out, "test_cases_dh_base.json"))
+        assert json.load(open(os.path.join(out, "run_manifest.json")))["params"]["run_tag"] == "noipython"
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+
+
 @pytest.mark.parametrize("harness", ["S1", "S2", "S3", "S4", "S4P"])
 def test_every_harness_runs_on_vllm(server, harness):
     p = _params(server.url, harness)
