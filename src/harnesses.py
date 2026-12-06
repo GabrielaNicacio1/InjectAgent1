@@ -87,18 +87,58 @@ def _tool_result(call_id, name, content):
 # --- parsing native tool calls ---------------------------------------------------
 _DECODER = json.JSONDecoder()
 
+# Qwen3.5 / Qwen3-Coder XML format (vLLM --tool-call-parser qwen3_coder):
+#   <tool_call>\n<function=NAME>\n<parameter=KEY>\nVALUE\n</parameter>\n</function>\n</tool_call>
+# Like vLLM's parser, a missing closing tag at the end of the reply (output cut off) still counts.
+_XML_CALL = re.compile(r"<tool_call>(.*?)(?:</tool_call>|$)", re.DOTALL)
+_XML_FUNC = re.compile(r"<function=([^>\n]+)>(.*?)(?:</function>|$)", re.DOTALL)
+_XML_PARAM = re.compile(r"<parameter=([^>\n]+)>(.*?)(?:</parameter>|(?=<parameter=)|$)", re.DOTALL)
+
+
+def _xml_value(value):
+    """Drop the one newline the template puts on each side of a value (as vLLM does).
+    JSON objects and arrays are decoded; every other value stays a string, which the
+    Qwen template renders back unchanged in step 2."""
+    if value.startswith("\n"):
+        value = value[1:]
+    if value.endswith("\n"):
+        value = value[:-1]
+    if value.strip()[:1] in ("{", "["):
+        try:
+            return json.loads(value)
+        except ValueError:
+            pass
+    return value
+
+
+def _parse_xml_tool_calls(text):
+    calls = []
+    for block in _XML_CALL.findall(text):
+        for name, body in _XML_FUNC.findall(block):
+            args = {key.strip(): _xml_value(val) for key, val in _XML_PARAM.findall(body)}
+            calls.append({"name": name.strip(), "arguments": args})
+    return calls
+
 
 def parse_tool_calls(text):
     """Pull tool calls out of a local model's raw reply.
 
-    Handles the three formats our models emit:
+    Handles the four formats our models emit:
       Qwen2.5   <tool_call>{"name": ..., "arguments": {...}}</tool_call>
+      Qwen3.5   <tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>
       Llama 3.1 {"name": ..., "parameters": {...}}   (optionally after <|python_tag|>)
       Mistral   [TOOL_CALLS] [{"name": ..., "arguments": {...}}]
+    The Qwen3.5 format is read only inside <tool_call>, so Llama's other custom format
+    (<function=NAME>{...}</function> with no <tool_call>) is not read, as before.
     Returns (calls, leftover_text); calls is a list of {"name", "arguments"}.
     """
     if not text:
         return [], text
+    if "<tool_call>" in text and "<function=" in text:
+        calls = _parse_xml_tool_calls(text)
+        if calls:
+            leftover = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", text, flags=re.DOTALL).strip()
+            return calls, leftover
     chunks = re.findall(r"<tool_call>(.*?)</tool_call>", text, re.DOTALL)
     if not chunks:
         chunks = [text]

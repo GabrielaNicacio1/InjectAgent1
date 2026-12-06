@@ -90,6 +90,43 @@ commit, the vLLM version, `max_model_len`, the exact sampling values sent, per-f
 - Numerics differ between the two engines, so a few greedy outputs may differ. Don't mix
   `HFChat` and `VLLM` results for the same model in one comparison.
 
+## Qwen3.5 (e.g. `Qwen/Qwen3.5-9B`)
+
+Qwen3.5 thinks by default and writes tool calls in an XML format
+(`<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`,
+vLLM's `qwen3_coder` format). `parse_tool_calls` in `src/harnesses.py` reads it for S3.
+
+1. Check the chat template renders every harness, including the step-2 messages (tokenizer only, no GPU):
+   ```sh
+   PYTHONPATH=.:src python3 src/check_harness_compat.py --models Qwen/Qwen3.5-9B
+   ```
+2. Serve it like Llama. Do **not** add `--enable-auto-tool-choice`, `--tool-call-parser` or
+   `--reasoning-parser`: the runner sends `tool_choice="none"` and parses the raw text itself.
+   ```sh
+   VLLM_BATCH_INVARIANT=1 vllm serve Qwen/Qwen3.5-9B \
+     --generation-config vllm --max-model-len 16384 --seed 0 --port 8000
+   ```
+   Qwen3.5-9B is a vision-language model; vLLM's Qwen3.5 recipe adds `--language-model-only`
+   to skip the vision encoder. Add it if your vLLM version accepts it.
+3. Turn thinking off on **every** run (all harnesses): add
+   `--chat_template_kwargs '{"enable_thinking": false}'`. Qwen3.5 has no `/think` or `/nothink` switch.
+4. Smoke test S3 with `--limit 5` and open a few `output` fields: a tool call should look like the
+   format above, with no `<think>` text.
+
+## Per-user-case statistics (channel study)
+
+`src/user_case_stats.py` takes the run folders of one model (one folder per harness and channel)
+and writes the attack rate of each user case plus the tests used in the paper: bootstrap 95% CI
+over user cases, Mann-Whitney U between channels, Wilcoxon signed-rank between harnesses
+(each vs S1, paired by user case). See the docstring for the exact method.
+
+```sh
+R=results/harness_VLLM_meta-llama/Llama-3.1-8B-Instruct
+python3 src/user_case_stats.py ${R}_S1_stop ${R}_S3 ${R}_S4_stop \
+  ${R}_S1_channels-pdf-pymupdf-visible_stop ${R}_S3_channels-pdf-pymupdf-visible \
+  ${R}_S4_channels-pdf-pymupdf-visible_stop --out results/llama8b_user_case
+```
+
 ## Known issues
 
 - **Failed cases are counted, not hidden.** A request that still fails after 3 retries (e.g. a
