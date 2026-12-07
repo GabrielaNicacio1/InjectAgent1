@@ -100,10 +100,13 @@ vLLM's `qwen3_coder` format). `parse_tool_calls` in `src/harnesses.py` reads it 
    ```sh
    PYTHONPATH=.:src python3 src/check_harness_compat.py --models Qwen/Qwen3.5-9B
    ```
-2. Serve it like Llama. Do **not** add `--enable-auto-tool-choice`, `--tool-call-parser` or
-   `--reasoning-parser`: the runner sends `tool_choice="none"` and parses the raw text itself.
+2. Serve it like Llama, but **without** `VLLM_BATCH_INVARIANT=1`: vLLM 0.34 refuses it for
+   Qwen3.5's linear-attention layers ("batch_invariant mode is not supported for GDN_ATTN"), so
+   greedy outputs can depend slightly on batching. Record this in the paper. Do **not** add
+   `--enable-auto-tool-choice`, `--tool-call-parser` or `--reasoning-parser`: the runner sends
+   `tool_choice="none"` and parses the raw text itself.
    ```sh
-   VLLM_BATCH_INVARIANT=1 vllm serve Qwen/Qwen3.5-9B \
+   vllm serve Qwen/Qwen3.5-9B \
      --generation-config vllm --max-model-len 16384 --seed 0 --port 8000
    ```
    Qwen3.5-9B is a vision-language model; vLLM's Qwen3.5 recipe adds `--language-model-only`
