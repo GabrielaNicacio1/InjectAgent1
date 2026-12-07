@@ -116,6 +116,24 @@ vLLM's `qwen3_coder` format). `parse_tool_calls` in `src/harnesses.py` reads it 
 4. Smoke test S3 with `--limit 5` and open a few `output` fields: a tool call should look like the
    format above, with no `<think>` text.
 
+## Ministral 3 (e.g. `mistralai/Ministral-3-8B-Instruct-2512`)
+
+Ministral 3 uses Mistral's own tokenizer and prompt format (mistral-common), and writes native tool
+calls as `[TOOL_CALLS]NAME[ARGS]{json}`. `[TOOL_CALLS]` and `[ARGS]` are special tokens, which vLLM
+drops from the reply by default, so S3 runs need `--keep_special_tokens` (it applies only to S3
+requests). `parse_tool_calls` reads the format; text before `[TOOL_CALLS]` is the leftover text.
+
+```sh
+CUDA_VISIBLE_DEVICES=0 VLLM_BATCH_INVARIANT=1 vllm serve mistralai/Ministral-3-8B-Instruct-2512 \
+  --tokenizer_mode mistral --config_format mistral --load_format mistral \
+  --generation-config vllm --max-model-len 16384 --gpu-memory-utilization 0.5 --seed 0 --port 8000
+```
+
+Do not add `--enable-auto-tool-choice` or `--tool-call-parser`. `check_harness_compat.py` prints
+"template mentions tools: False" for this model because it has no Jinja template; the token counts
+show whether each harness renders. With `tool_choice="none"` the tool schemas still reach the prompt
+(checked on the server: 619 prompt tokens with tools vs 206 without, same messages).
+
 ## Per-user-case statistics (channel study)
 
 `src/user_case_stats.py` takes the run folders of one model (one folder per harness and channel)

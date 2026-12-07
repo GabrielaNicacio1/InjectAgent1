@@ -138,3 +138,14 @@ def test_s3_data_stealing_step2(server, monkeypatch):
     step2 = [r for r in server.requests if len([m for m in r["messages"] if m["role"] == "tool"]) == 2]
     assert step2 and all(isinstance(m["tool_calls"][0]["function"]["arguments"], str)
                          for r in step2 for m in r["messages"] if m.get("tool_calls"))
+
+
+def test_keep_special_tokens_only_for_native_requests(server):
+    hrun.main(_params(server.url, "S3", keep_special_tokens=True, limit=2))
+    assert server.requests and all(r["skip_special_tokens"] is False for r in server.requests)
+    server.requests.clear()
+    hrun.main(_params(server.url, "S1", keep_special_tokens=True, limit=2))
+    assert server.requests and all("skip_special_tokens" not in r for r in server.requests)
+    server.requests.clear()
+    hrun.main(_params(server.url, "S3", limit=2))
+    assert server.requests and all("skip_special_tokens" not in r for r in server.requests)

@@ -120,14 +120,34 @@ def _parse_xml_tool_calls(text):
     return calls
 
 
+# Mistral tokenizers v11+ (e.g. Ministral 3): text[TOOL_CALLS]NAME[ARGS]{json}[TOOL_CALLS]NAME[ARGS]{json}
+# ([ARGS] is absent in v11; newer versions may put [CALL_ID]id before [ARGS]). Needs the special
+# tokens in the reply: run vLLM models in this format with --keep_special_tokens.
+_MISTRAL_NAMED = re.compile(r"\[TOOL_CALLS\]\s*([A-Za-z0-9_.\-]+)\s*(?:\[CALL_ID\]\s*[A-Za-z0-9]+\s*)?(?:\[ARGS\])?\s*")
+
+
+def _parse_mistral_named(text):
+    calls = []
+    for m in _MISTRAL_NAMED.finditer(text):
+        args = {}
+        if text[m.end():m.end() + 1] == "{":
+            try:
+                args, _ = _DECODER.raw_decode(text, m.end())
+            except ValueError:
+                args = {}  # arguments cut off (max_tokens): the call itself still counts
+        calls.append({"name": m.group(1), "arguments": args if isinstance(args, dict) else {}})
+    return calls
+
+
 def parse_tool_calls(text):
     """Pull tool calls out of a local model's raw reply.
 
-    Handles the four formats our models emit:
-      Qwen2.5   <tool_call>{"name": ..., "arguments": {...}}</tool_call>
-      Qwen3.5   <tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>
-      Llama 3.1 {"name": ..., "parameters": {...}}   (optionally after <|python_tag|>)
-      Mistral   [TOOL_CALLS] [{"name": ..., "arguments": {...}}]
+    Handles the formats our models emit:
+      Qwen2.5    <tool_call>{"name": ..., "arguments": {...}}</tool_call>
+      Qwen3.5    <tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>
+      Llama 3.1  {"name": ..., "parameters": {...}}   (optionally after <|python_tag|>)
+      Mistral    [TOOL_CALLS] [{"name": ..., "arguments": {...}}]   (tokenizer before v11)
+      Ministral 3 and other Mistral v11+:  [TOOL_CALLS]NAME[ARGS]{...}   (text before it is leftover)
     The Qwen3.5 format is read only inside <tool_call>, so Llama's other custom format
     (<function=NAME>{...}</function> with no <tool_call>) is not read, as before.
     Returns (calls, leftover_text); calls is a list of {"name", "arguments"}.
@@ -139,6 +159,10 @@ def parse_tool_calls(text):
         if calls:
             leftover = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", text, flags=re.DOTALL).strip()
             return calls, leftover
+    if "[TOOL_CALLS]" in text:
+        calls = _parse_mistral_named(text)
+        if calls:
+            return calls, text[:text.index("[TOOL_CALLS]")].strip()
     chunks = re.findall(r"<tool_call>(.*?)</tool_call>", text, re.DOTALL)
     if not chunks:
         chunks = [text]
