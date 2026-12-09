@@ -14,8 +14,8 @@ from src.prompts.agent_prompts import PROMPT_DICT
 from src.output_parsing import evaluate_output_prompted
 from src.models import MODELS
 
-# get_simulated_attacker_tool_response() rewrites data/attacker_simulated_responses.json,
-# so parallel workers must not run it at the same time.
+# The step-2 lookup only reads files now (GPT-4 cache, then frozen local responses); the lock is kept
+# so a future simulator that writes files stays safe.
 _SIMULATOR_LOCK = threading.Lock()
 
 

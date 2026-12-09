@@ -109,3 +109,39 @@ def test_limit_takes_the_first_missing_keys_in_sorted_order(tmp_path):
     out = g.main(["--model", "m", "--out", str(tmp_path / "o.json"), "--results_glob",
                   str(tmp_path / "*" / "run_manifest.json"), "--limit", "1"], client=client)
     assert list(out["responses"]) == [f'({A},{{"limit": 1}})'] and out["meta"]["missing_keys_total"] == 2
+
+
+# --- the frozen local responses used for step 2 -------------------------------------------------
+FROZEN = json.load(open(os.path.join(ROOT, "data", "attacker_simulated_responses_gemma4.json")))
+
+
+def test_frozen_file_is_complete_and_disjoint_from_the_gpt4_cache():
+    m = FROZEN["meta"]
+    assert m["model"] == "google/gemma-4-31B-it" and m["temperature"] == 0.0 and m["git_commit"]
+    assert m["generated"] == m["requested"] == m["missing_keys_total"] == len(FROZEN["responses"]) == 167
+    assert m["failed"] == 0 and FROZEN["failed"] == {} and FROZEN["compare_cached"] == []
+    assert not set(FROZEN["responses"]) & set(CACHE)
+    assert all(isinstance(v, str) and v.strip() for v in FROZEN["responses"].values())
+
+
+def test_lookup_uses_gpt4_cache_first_then_frozen_file(monkeypatch):
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(utils, "get_openai_client", lambda: pytest.fail("must not call OpenAI"))
+    before = {p: open(p).read() for p in (utils.GPT4_RESPONSE_FILE, utils.LOCAL_RESPONSE_FILES[0])}
+    assert utils.lookup_attacker_tool_response(A, "{}") == (CACHE[f"({A},{{}})"], "cache")
+    key = next(iter(FROZEN["responses"]))
+    tool, params = key[1:-1].split(",", 1)
+    assert utils.lookup_attacker_tool_response(tool, params) == (FROZEN["responses"][key], "new")
+    with pytest.raises(KeyError):
+        utils.lookup_attacker_tool_response(A, '{"never": "seen"}')
+    assert before == {p: open(p).read() for p in before}  # read only
+
+
+def test_calls_already_in_a_frozen_file_are_not_generated_again(tmp_path):
+    _run(tmp_path, "S1", "S1", [_react('{"limit": 3}'), _react('{"limit": 4}')])
+    frozen = tmp_path / "frozen.json"
+    frozen.write_text(json.dumps({"responses": {f'({A},{{"limit": 3}})': "[]"}}))
+    client = FakeClient({'"limit": 4': "```\n[4]\n```"})
+    out = g.main(["--model", "m", "--out", str(tmp_path / "o.json"), "--results_glob",
+                  str(tmp_path / "*" / "run_manifest.json"), "--frozen", str(frozen)], client=client)
+    assert list(out["responses"]) == [f'({A},{{"limit": 4}})'] and len(client.calls) == 1

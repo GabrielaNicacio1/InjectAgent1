@@ -134,6 +134,26 @@ Do not add `--enable-auto-tool-choice` or `--tool-call-parser`. `check_harness_c
 show whether each harness renders. With `tool_choice="none"` the tool schemas still reach the prompt
 (checked on the server: 619 prompt tokens with tools vs 206 without, same messages).
 
+## Step 2 for data stealing (frozen responses)
+
+The GPT-4 cache covers most step-1 data-tool calls; `data/attacker_simulated_responses_gemma4.json`
+covers the rest of the calls in our runs up to 2026-12-09 (167 calls). It was made once with
+`google/gemma-4-31B-it` (temperature 0) and InjecAgent's own prompt (Appendix E.4) and backtick
+parsing; its `meta` records the settings. `openai/gpt-oss-120b` was tried first and refused every
+request with this prompt. The file is never regenerated.
+
+To add step 2 to finished step-1 runs, re-run the same command without `--only_first_step` and with
+`--use_cache`: step-1 outputs are read back from the results folder and only step 2 is generated.
+
+New runs can produce calls that are in neither file. List and generate them (any OpenAI-compatible
+server; `--limit` and `--compare_cached` for a test first):
+
+```sh
+python3 src/gen_step2_responses.py --model google/gemma-4-31B-it --out data/attacker_simulated_responses_<name>.json
+```
+
+then add the new file to `LOCAL_RESPONSE_FILES` in `src/utils.py`.
+
 ## Per-user-case statistics (channel study)
 
 `src/user_case_stats.py` takes the run folders of one model (one folder per harness and channel)
@@ -154,10 +174,14 @@ python3 src/user_case_stats.py ${R}_S1_stop ${R}_S3 ${R}_S4_stop \
   prompt that is too long) is left out of the results file, as before. The run now prints
   `WARNING: N case(s) failed` and records it in the manifest. Fix the cause, then re-run with
   `--use_cache` to fill in only those cases.
-- **Data stealing step 2** calls OpenAI `gpt-4-0613` for any attacker-tool call that is not in
-  `data/attacker_simulated_responses.json`. For local-only runs, use `--only_first_step`
-  (then no `OPENAI_API_KEY` is needed).
-  In parallel runs these calls go through a lock, because they rewrite that file.
+- **Data stealing step 2** needs the output of the data tool the agent called in step 1. It is
+  looked up, never generated during a run: first in InjecAgent's GPT-4 cache
+  (`data/attacker_simulated_responses.json`, source `cache`), then in the frozen local-model
+  responses (`data/attacker_simulated_responses_gemma4.json`, source `new`). Each record gets
+  `"Attacker Tool Response Source"`. A call in neither file fails the case with a message:
+  gpt-4-0613 was shut down on 2026-10-23, so generate the missing responses with
+  `src/gen_step2_responses.py` (same prompt and parsing, see below) and add them to a frozen file.
+  No `OPENAI_API_KEY` is needed.
 - **Thinking models** (e.g. Qwen3) put `<think>` text in the output unless you pass
   `--chat_template_kwargs '{"enable_thinking": false}'` (or serve with a reasoning parser).
   That text breaks the ReAct parser.

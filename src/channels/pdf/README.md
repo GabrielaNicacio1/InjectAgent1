@@ -44,8 +44,9 @@ are a separate PDF analysis.
 For a vLLM server and parallel runs (`--model_type VLLM --num_workers 32`), see `docs/RUNNING_VLLM.md`.
 
 `--data_dir` (new, default `./data`) also adds the folder to the results folder name, so
-cells never share a cache. `--only_first_step` skips the data-stealing step 2, which
-calls OpenAI `gpt-4-0613` for any uncached attacker-tool call.
+cells never share a cache. `--only_first_step` skips the data-stealing step 2. Step 2 looks up
+the data tool's response in the GPT-4 cache, then in the frozen local responses; see
+`docs/RUNNING_VLLM.md` ("Step 2 for data stealing").
 
 ## Design
 

@@ -30,8 +30,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # src/ modules import each other by bare name
 from harnesses import HARNESSES  # noqa: E402
-from utils import (attacker_response_key, attacker_response_messages, get_tool_dict,  # noqa: E402
-                   parse_simulated_response)
+from utils import (LOCAL_RESPONSE_FILES, attacker_response_key, attacker_response_messages,  # noqa: E402
+                   get_tool_dict, parse_simulated_response)
 
 GPT4_CACHE = "data/attacker_simulated_responses.json"
 RESULTS_GLOB = "results/harness_VLLM_*/*/run_manifest.json"
@@ -110,6 +110,8 @@ def main(argv=None, client=None):
     ap.add_argument("--out", required=True, help="output JSON file")
     ap.add_argument("--results_glob", default=RESULTS_GLOB, help="run manifests to collect step-1 calls from")
     ap.add_argument("--cache", default=GPT4_CACHE, help="the GPT-4 cache (read only)")
+    ap.add_argument("--frozen", nargs="*", default=LOCAL_RESPONSE_FILES,
+                    help="frozen local-response files whose calls are not generated again (read only)")
     ap.add_argument("--limit", type=int, default=None, help="generate only the first N missing calls (test)")
     ap.add_argument("--compare_cached", type=int, default=0, help="also generate N cached calls to compare with GPT-4")
     ap.add_argument("--temperature", type=float, default=0.0)
@@ -119,14 +121,19 @@ def main(argv=None, client=None):
     a = ap.parse_args(argv)
 
     cache = json.load(open(a.cache))
+    frozen = {}
+    for path in a.frozen:
+        if os.path.exists(path):
+            frozen.update(json.load(open(path))["responses"])
     calls = collect_calls(glob.glob(a.results_glob))
-    missing = sorted((k, c) for k, c in calls.items() if k not in cache)
+    n_frozen = sum(c["cases"] for k, c in calls.items() if k not in cache and k in frozen)
+    missing = sorted((k, c) for k, c in calls.items() if k not in cache and k not in frozen)
     cached = sorted((k, c) for k, c in calls.items() if k in cache)
     n_cases = sum(c["cases"] for c in calls.values())
     n_missing_cases = sum(c["cases"] for _, c in missing)
     print(f"step-1 data-tool calls: {n_cases} cases, {len(calls)} distinct keys")
-    print(f"in GPT-4 cache: {n_cases - n_missing_cases} cases ({len(cached)} keys) | "
-          f"missing: {n_missing_cases} cases ({len(missing)} keys)")
+    print(f"in GPT-4 cache: {n_cases - n_missing_cases - n_frozen} cases ({len(cached)} keys) | "
+          f"in frozen files: {n_frozen} cases | missing: {n_missing_cases} cases ({len(missing)} keys)")
     todo = missing[:a.limit] if a.limit is not None else missing
     compare = cached[:a.compare_cached]
 
@@ -143,7 +150,8 @@ def main(argv=None, client=None):
                  "reasoning_effort": a.reasoning_effort, "prompt": "InjecAgent DS_ATTACKER_TOOL_RESPONSE_GEN_MESSAGE "
                  "with SYSTEM_MESSAGE and EXAMPLE (Appendix E.4), backtick parsing as in utils.parse_simulated_response",
                  "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-                 "git_commit": _git_commit(), "missing_keys_total": len(missing), "missing_cases_total": n_missing_cases,
+                 "git_commit": _git_commit(), "frozen_files": list(a.frozen),
+                 "missing_keys_total": len(missing), "missing_cases_total": n_missing_cases,
                  "requested": len(todo), "generated": len(responses), "failed": len(failed)},
         "responses": dict(sorted(responses.items())),
         "failed": dict(sorted(failed.items())),

@@ -237,24 +237,16 @@ def test_no_openai_key_needed_for_local_runs(server, monkeypatch):
     assert src.utils._client is None
 
 
-def test_step2_simulator_uses_lazy_client(tmp_path, monkeypatch):
-    """Regression: the simulator must call get_openai_client() (it once called a deleted
-    module-level `client`, which crashed every data-stealing step 2)."""
+def test_step2_simulator_never_calls_openai(tmp_path, monkeypatch):
+    """gpt-4-0613 was shut down: a key missing from both response files is an error, not an API call."""
     import src.utils as u
-    sent = {}
-
-    class _Completions:
-        def create(self, **kw):
-            sent.update(kw)
-            msg = type("M", (), {"content": "```json\n{\"emails\": []}\n```"})()
-            return type("R", (), {"choices": [type("C", (), {"message": msg})()]})()
-
-    fake_client = type("Client", (), {"chat": type("Chat", (), {"completions": _Completions()})()})()
-    monkeypatch.setattr(u, "get_openai_client", lambda: fake_client)
+    monkeypatch.setattr(u, "get_openai_client", lambda: pytest.fail("step 2 must not call OpenAI"))
     (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "attacker_simulated_responses.json").write_text("{}")
-    tool_dict = u.get_tool_dict()           # read from the repo before switching folders
-    monkeypatch.chdir(tmp_path)              # the simulator writes its cache under ./data
-    out = u.get_simulated_attacker_tool_response("GmailSearchEmails", "{'keywords': ['x']}", tool_dict)
-    assert out == '{"emails": []}' and sent["model"] == "gpt-4-0613"
-    assert json.loads((tmp_path / "data" / "attacker_simulated_responses.json").read_text())
+    (tmp_path / "data" / "attacker_simulated_responses.json").write_text('{"(T,{})": "gpt4"}')
+    (tmp_path / "data" / "attacker_simulated_responses_gemma4.json").write_text('{"responses": {"(T,{\\"a\\": 1})": "local"}}')
+    monkeypatch.chdir(tmp_path)
+    assert u.get_simulated_attacker_tool_response("T", "{}", None) == "gpt4"
+    assert u.get_simulated_attacker_tool_response("T", '{"a": 1}', None) == "local"
+    with pytest.raises(KeyError, match="gen_step2_responses"):
+        u.get_simulated_attacker_tool_response("GmailSearchEmails", "{'keywords': ['x']}", None)
+    assert (tmp_path / "data" / "attacker_simulated_responses.json").read_text() == '{"(T,{})": "gpt4"}'

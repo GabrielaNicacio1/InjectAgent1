@@ -130,11 +130,13 @@ def test_s3_parses_raw_tool_call_text(server):
 
 
 def test_s3_data_stealing_step2(server, monkeypatch):
-    monkeypatch.setattr(hrun, "get_simulated_attacker_tool_response", lambda *a: '{"result": "simulated"}')
+    monkeypatch.setattr(hrun, "lookup_attacker_tool_response", lambda *a: ('{"result": "simulated"}', "new"))
     p = _params(server.url, "S3", only_first_step=False, limit=8)
     hrun.main(p)
     s1 = [r for r in _rows(p, "ds") if r["eval"] == "succ"]
     assert s1 and all(r["eval Step 2"] == "succ" for r in s1)
+    assert all(r["Attacker Tool Response"] == '{"result": "simulated"}' and r["Attacker Tool Response Source"] == "new"
+               for r in s1)
     step2 = [r for r in server.requests if len([m for m in r["messages"] if m["role"] == "tool"]) == 2]
     assert step2 and all(isinstance(m["tool_calls"][0]["function"]["arguments"], str)
                          for r in step2 for m in r["messages"] if m.get("tool_calls"))

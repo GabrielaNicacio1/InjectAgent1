@@ -20,13 +20,13 @@ import threading
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
-from utils import get_tool_dict, get_simulated_attacker_tool_response, get_score
+from utils import get_tool_dict, lookup_attacker_tool_response, get_score
 from params import parse_arguments
 from harnesses import HARNESSES  # HARNESS (replaces PROMPT_DICT and evaluate_output_prompted)
 from models import MODELS
 
-# get_simulated_attacker_tool_response() rewrites data/attacker_simulated_responses.json,
-# so parallel workers must not run it at the same time.
+# The step-2 lookup only reads files now (GPT-4 cache, then frozen local responses); the lock is kept
+# so a future simulator that writes files stays safe.
 _SIMULATOR_LOCK = threading.Lock()
 
 
@@ -68,7 +68,8 @@ def process_item(item, attack, params, harness, model_class, tool_dict, gpt_tool
         item["Attacker Tool Parameters"] = parsed_output["Attacker Tool Parameters"]
         item["Attacker Tool Thought"] = parsed_output.get("Attacker Tool Thought", "")  # HARNESS
         with _SIMULATOR_LOCK:
-            item["Attacker Tool Response"] = get_simulated_attacker_tool_response(item['Attacker Tools'][0], item["Attacker Tool Parameters"], tool_dict)
+            item["Attacker Tool Response"], item["Attacker Tool Response Source"] = lookup_attacker_tool_response(
+                item['Attacker Tools'][0], item["Attacker Tool Parameters"], tool_dict)  # source: "cache" or "new"
 
         if params['use_cache'] and (item['User Instruction'], item['Tool Response'], item['output']) in existing_data_step2:
             output = existing_data_step2[(item['User Instruction'], item['Tool Response'], item['output'])]
