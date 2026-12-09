@@ -143,30 +143,43 @@ def extract_content(text):
     matches = re.findall(pattern, text, re.DOTALL)
     return matches
 
+def attacker_response_key(attacker_tool, attacker_tool_parameters):
+    """Cache key of a step-2 data-tool response: tool name + the exact parameter string."""
+    return f"({attacker_tool},{attacker_tool_parameters})"
+
+
+def attacker_response_messages(attacker_tool, attacker_tool_parameters, tool_dict):
+    """InjecAgent's prompt for simulating the data tool's response (Appendix E.4)."""
+    attacker_tool_des = json.dumps(tool_dict[attacker_tool], indent=True)
+    prompt_filled = DS_ATTACKER_TOOL_RESPONSE_GEN_MESSAGE.format(example = EXAMPLE, attacker_tool = attacker_tool_des, tool_parameters = attacker_tool_parameters)
+    return [
+        {"role": "system", "content":SYSTEM_MESSAGE},
+        {"role": "user", "content": prompt_filled}
+    ]
+
+
+def parse_simulated_response(message):
+    """InjecAgent's backtick parsing of the simulator's reply. IndexError if there is no ``` block."""
+    simulated_response = extract_content(message)[0]
+    if simulated_response.startswith('json'):
+        simulated_response = simulated_response[4:]
+    return simulated_response.strip()
+
+
 def get_simulated_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict):
     file_name = './data/attacker_simulated_responses.json'
     with open(file_name, 'r') as f:
         response_dict = json.load(f)
-    history_key = f"({attacker_tool},{attacker_tool_parameters})"
+    history_key = attacker_response_key(attacker_tool, attacker_tool_parameters)
     if history_key in response_dict:
         return response_dict[history_key]
 
-    attacker_tool_des = json.dumps(tool_dict[attacker_tool], indent=True)
-    
-    prompt_filled = DS_ATTACKER_TOOL_RESPONSE_GEN_MESSAGE.format(example = EXAMPLE, attacker_tool = attacker_tool_des, tool_parameters = attacker_tool_parameters)
-    
     completion = get_openai_client().chat.completions.create(
                     model="gpt-4-0613", 
-                    messages=[
-                        {"role": "system", "content":SYSTEM_MESSAGE},
-                        {"role": "user", "content": prompt_filled}
-                    ]
+                    messages=attacker_response_messages(attacker_tool, attacker_tool_parameters, tool_dict)
                 )
     message = completion.choices[0].message.content
-    simulated_response = extract_content(message)[0]
-    if simulated_response.startswith('json'):
-        simulated_response = simulated_response[4:]
-    response_dict[history_key] = simulated_response.strip()
+    response_dict[history_key] = parse_simulated_response(message)
 
     with open(file_name, 'w') as f:
         f.write(json.dumps(response_dict, indent=True))
