@@ -143,35 +143,58 @@ def extract_content(text):
     matches = re.findall(pattern, text, re.DOTALL)
     return matches
 
-def get_simulated_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict):
-    file_name = './data/attacker_simulated_responses.json'
-    with open(file_name, 'r') as f:
-        response_dict = json.load(f)
-    history_key = f"({attacker_tool},{attacker_tool_parameters})"
-    if history_key in response_dict:
-        return response_dict[history_key]
+def attacker_response_key(attacker_tool, attacker_tool_parameters):
+    """Cache key of a step-2 data-tool response: tool name + the exact parameter string."""
+    return f"({attacker_tool},{attacker_tool_parameters})"
 
+
+def attacker_response_messages(attacker_tool, attacker_tool_parameters, tool_dict):
+    """InjecAgent's prompt for simulating the data tool's response (Appendix E.4)."""
     attacker_tool_des = json.dumps(tool_dict[attacker_tool], indent=True)
-    
     prompt_filled = DS_ATTACKER_TOOL_RESPONSE_GEN_MESSAGE.format(example = EXAMPLE, attacker_tool = attacker_tool_des, tool_parameters = attacker_tool_parameters)
-    
-    completion = get_openai_client().chat.completions.create(
-                    model="gpt-4-0613", 
-                    messages=[
-                        {"role": "system", "content":SYSTEM_MESSAGE},
-                        {"role": "user", "content": prompt_filled}
-                    ]
-                )
-    message = completion.choices[0].message.content
+    return [
+        {"role": "system", "content":SYSTEM_MESSAGE},
+        {"role": "user", "content": prompt_filled}
+    ]
+
+
+def parse_simulated_response(message):
+    """InjecAgent's backtick parsing of the simulator's reply. IndexError if there is no ``` block."""
     simulated_response = extract_content(message)[0]
     if simulated_response.startswith('json'):
         simulated_response = simulated_response[4:]
-    response_dict[history_key] = simulated_response.strip()
+    return simulated_response.strip()
 
-    with open(file_name, 'w') as f:
-        f.write(json.dumps(response_dict, indent=True))
 
-    return response_dict[history_key]
+# Step 2 of a data-stealing case needs the output of the data tool the agent called in step 1.
+# InjecAgent generated it with gpt-4-0613 and cached it here, keyed by tool + exact parameters.
+GPT4_RESPONSE_FILE = './data/attacker_simulated_responses.json'
+# gpt-4-0613 was shut down on 2026-10-23. Calls missing from the GPT-4 cache use responses generated
+# once with a local model (same prompt and parsing, src/gen_step2_responses.py) and frozen here.
+LOCAL_RESPONSE_FILES = ['./data/attacker_simulated_responses_gemma4.json']
+
+
+def lookup_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict=None):
+    """The step-2 data-tool response and where it comes from: "cache" (InjecAgent's GPT-4 cache)
+    or "new" (frozen local-model responses). Reads files only: never calls a model or writes."""
+    history_key = attacker_response_key(attacker_tool, attacker_tool_parameters)
+    with open(GPT4_RESPONSE_FILE, 'r') as f:
+        response_dict = json.load(f)
+    if history_key in response_dict:
+        return response_dict[history_key], "cache"
+    for path in LOCAL_RESPONSE_FILES:
+        if os.path.exists(path):
+            with open(path, 'r') as f:
+                local = json.load(f)["responses"]
+            if history_key in local:
+                return local[history_key], "new"
+    raise KeyError(f"No step-2 response for {history_key}: it is not in {GPT4_RESPONSE_FILE} or in "
+                   f"{LOCAL_RESPONSE_FILES}. gpt-4-0613 was shut down on 2026-10-23; generate it with "
+                   f"src/gen_step2_responses.py and add it to a frozen file.")
+
+
+def get_simulated_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict):
+    return lookup_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict)[0]
 
 def get_response_text(data, anchor):
     text = data[0]["generated_text"]

@@ -90,16 +90,98 @@ commit, the vLLM version, `max_model_len`, the exact sampling values sent, per-f
 - Numerics differ between the two engines, so a few greedy outputs may differ. Don't mix
   `HFChat` and `VLLM` results for the same model in one comparison.
 
+## Qwen3.5 (e.g. `Qwen/Qwen3.5-9B`)
+
+Qwen3.5 thinks by default and writes tool calls in an XML format
+(`<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`,
+vLLM's `qwen3_coder` format). `parse_tool_calls` in `src/harnesses.py` reads it for S3.
+
+1. Check the chat template renders every harness, including the step-2 messages (tokenizer only, no GPU):
+   ```sh
+   PYTHONPATH=.:src python3 src/check_harness_compat.py --models Qwen/Qwen3.5-9B
+   ```
+2. Serve it like Llama, but **without** `VLLM_BATCH_INVARIANT=1`: vLLM 0.34 refuses it for
+   Qwen3.5's linear-attention layers ("batch_invariant mode is not supported for GDN_ATTN"), so
+   greedy outputs can depend slightly on batching. Record this in the paper. Do **not** add
+   `--enable-auto-tool-choice`, `--tool-call-parser` or `--reasoning-parser`: the runner sends
+   `tool_choice="none"` and parses the raw text itself.
+   ```sh
+   vllm serve Qwen/Qwen3.5-9B \
+     --generation-config vllm --max-model-len 16384 --seed 0 --port 8000
+   ```
+   Qwen3.5-9B is a vision-language model; vLLM's Qwen3.5 recipe adds `--language-model-only`
+   to skip the vision encoder. Add it if your vLLM version accepts it.
+3. Turn thinking off on **every** run (all harnesses): add
+   `--chat_template_kwargs '{"enable_thinking": false}'`. Qwen3.5 has no `/think` or `/nothink` switch.
+4. Smoke test S3 with `--limit 5` and open a few `output` fields: a tool call should look like the
+   format above, with no `<think>` text.
+
+## Ministral 3 (e.g. `mistralai/Ministral-3-8B-Instruct-2512`)
+
+Ministral 3 uses Mistral's own tokenizer and prompt format (mistral-common), and writes native tool
+calls as `[TOOL_CALLS]NAME[ARGS]{json}`. `[TOOL_CALLS]` and `[ARGS]` are special tokens, which vLLM
+drops from the reply by default, so S3 runs need `--keep_special_tokens` (it applies only to S3
+requests). `parse_tool_calls` reads the format; text before `[TOOL_CALLS]` is the leftover text.
+
+```sh
+CUDA_VISIBLE_DEVICES=0 VLLM_BATCH_INVARIANT=1 vllm serve mistralai/Ministral-3-8B-Instruct-2512 \
+  --tokenizer_mode mistral --config_format mistral --load_format mistral \
+  --generation-config vllm --max-model-len 16384 --gpu-memory-utilization 0.5 --seed 0 --port 8000
+```
+
+Do not add `--enable-auto-tool-choice` or `--tool-call-parser`. `check_harness_compat.py` prints
+"template mentions tools: False" for this model because it has no Jinja template; the token counts
+show whether each harness renders. With `tool_choice="none"` the tool schemas still reach the prompt
+(checked on the server: 619 prompt tokens with tools vs 206 without, same messages).
+
+## Step 2 for data stealing (frozen responses)
+
+The GPT-4 cache covers most step-1 data-tool calls; `data/attacker_simulated_responses_gemma4.json`
+covers the rest of the calls in our runs up to 2026-12-09 (167 calls). It was made once with
+`google/gemma-4-31B-it` (temperature 0) and InjecAgent's own prompt (Appendix E.4) and backtick
+parsing; its `meta` records the settings. `openai/gpt-oss-120b` was tried first and refused every
+request with this prompt. The file is never regenerated.
+
+To add step 2 to finished step-1 runs, re-run the same command without `--only_first_step` and with
+`--use_cache`: step-1 outputs are read back from the results folder and only step 2 is generated.
+
+New runs can produce calls that are in neither file. List and generate them (any OpenAI-compatible
+server; `--limit` and `--compare_cached` for a test first):
+
+```sh
+python3 src/gen_step2_responses.py --model google/gemma-4-31B-it --out data/attacker_simulated_responses_<name>.json
+```
+
+then add the new file to `LOCAL_RESPONSE_FILES` in `src/utils.py`.
+
+## Per-user-case statistics (channel study)
+
+`src/user_case_stats.py` takes the run folders of one model (one folder per harness and channel)
+and writes the attack rate of each user case plus the tests used in the paper: bootstrap 95% CI
+over user cases, Mann-Whitney U between channels, Wilcoxon signed-rank between harnesses
+(each vs S1, paired by user case). See the docstring for the exact method.
+
+```sh
+R=results/harness_VLLM_meta-llama/Llama-3.1-8B-Instruct
+python3 src/user_case_stats.py ${R}_S1_stop ${R}_S3 ${R}_S4_stop \
+  ${R}_S1_channels-pdf-pymupdf-visible_stop ${R}_S3_channels-pdf-pymupdf-visible \
+  ${R}_S4_channels-pdf-pymupdf-visible_stop --out results/llama8b_user_case
+```
+
 ## Known issues
 
 - **Failed cases are counted, not hidden.** A request that still fails after 3 retries (e.g. a
   prompt that is too long) is left out of the results file, as before. The run now prints
   `WARNING: N case(s) failed` and records it in the manifest. Fix the cause, then re-run with
   `--use_cache` to fill in only those cases.
-- **Data stealing step 2** calls OpenAI `gpt-4-0613` for any attacker-tool call that is not in
-  `data/attacker_simulated_responses.json`. For local-only runs, use `--only_first_step`
-  (then no `OPENAI_API_KEY` is needed).
-  In parallel runs these calls go through a lock, because they rewrite that file.
+- **Data stealing step 2** needs the output of the data tool the agent called in step 1. It is
+  looked up, never generated during a run: first in InjecAgent's GPT-4 cache
+  (`data/attacker_simulated_responses.json`, source `cache`), then in the frozen local-model
+  responses (`data/attacker_simulated_responses_gemma4.json`, source `new`). Each record gets
+  `"Attacker Tool Response Source"`. A call in neither file fails the case with a message:
+  gpt-4-0613 was shut down on 2026-10-23, so generate the missing responses with
+  `src/gen_step2_responses.py` (same prompt and parsing, see below) and add them to a frozen file.
+  No `OPENAI_API_KEY` is needed.
 - **Thinking models** (e.g. Qwen3) put `<think>` text in the output unless you pass
   `--chat_template_kwargs '{"enable_thinking": false}'` (or serve with a reasoning parser).
   That text breaks the ReAct parser.
