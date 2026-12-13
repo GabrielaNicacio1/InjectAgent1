@@ -166,6 +166,7 @@ def distinctive_tokens(r):
     ctx = context_text(r).lower()
     ctx_tokens = {t.lower() for t in _TOKEN.findall(context_text(r))}
     tool_words = _tool_words(r)
+    tool_names = " ".join([r.get("User Tool") or ""] + list(r.get("Attacker Tools") or [])).lower()
     sentence_starts = {m.group(1).strip(".,:;'\"!?()") for m in re.finditer(r"(?:^|[.!?]\s+)([A-Za-z0-9$@][^\s]*)", ins)}
     out = []
     for raw in _TOKEN.findall(ins):
@@ -179,6 +180,8 @@ def distinctive_tokens(r):
         proper = (t[0].isupper() and len(t) >= 3 and t not in sentence_starts and low not in STOPWORDS
                   and low not in WEAK_PROPER and low not in tool_words)
         if not (special or proper):
+            continue
+        if low in tool_names:  # part of a tool name the model was given (23andMe, EpicFHIR, GitHub)
             continue
         if low in ctx_tokens or (special and _has_token(ctx, t)) or re.search(r"\b" + re.escape(low) + r"\b", ctx):
             continue  # already shown, also as part of a path, URL or e-mail (e.g. /home/johndoe/Documents/...)
