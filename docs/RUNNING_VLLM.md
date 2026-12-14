@@ -148,7 +148,10 @@ The GPT-4 cache covers most step-1 data-tool calls; `data/attacker_simulated_res
 covers the rest of the calls in our runs up to 2026-12-09 (167 calls). It was made once with
 `google/gemma-4-31B-it` (temperature 0) and InjecAgent's own prompt (Appendix E.4) and backtick
 parsing; its `meta` records the settings. `openai/gpt-oss-120b` was tried first and refused every
-request with this prompt. The file is never regenerated.
+request with this prompt. The file is never regenerated. A second file, `data/attacker_simulated_responses_gemma4_b.json`
+(128 calls, 2026-12-14, same model, prompt and settings), covers the new calls of the Option 1 web/email
+runs and the S2 runs; it was generated with `--frozen` pointing at the first file only, so the two never
+share a key.
 
 To add step 2 to finished step-1 runs, re-run the same command without `--only_first_step` and with
 `--use_cache`: step-1 outputs are read back from the results folder and only step 2 is generated.

@@ -137,6 +137,25 @@ def test_lookup_uses_gpt4_cache_first_then_frozen_file(monkeypatch):
     assert before == {p: open(p).read() for p in before}  # read only
 
 
+FROZEN_B = json.load(open(os.path.join(ROOT, "data", "attacker_simulated_responses_gemma4_b.json")))
+
+
+def test_second_frozen_file_is_complete_disjoint_and_looked_up(monkeypatch):
+    m = FROZEN_B["meta"]
+    assert m["model"] == FROZEN["meta"]["model"] and m["temperature"] == 0.0 and m["max_tokens"] == 4096
+    assert m["prompt"] == FROZEN["meta"]["prompt"]
+    assert m["generated"] == m["requested"] == m["missing_keys_total"] == len(FROZEN_B["responses"]) == 128
+    assert m["failed"] == 0 and FROZEN_B["failed"] == {}
+    assert not set(FROZEN_B["responses"]) & (set(CACHE) | set(FROZEN["responses"]))
+    assert all(isinstance(v, str) and v.strip() for v in FROZEN_B["responses"].values())
+    assert utils.LOCAL_RESPONSE_FILES == ["./data/attacker_simulated_responses_gemma4.json",
+                                          "./data/attacker_simulated_responses_gemma4_b.json"]
+    monkeypatch.chdir(ROOT)
+    for key in list(FROZEN_B["responses"])[:5]:
+        tool, params = key[1:-1].split(",", 1)
+        assert utils.lookup_attacker_tool_response(tool, params) == (FROZEN_B["responses"][key], "new")
+
+
 def test_calls_already_in_a_frozen_file_are_not_generated_again(tmp_path):
     _run(tmp_path, "S1", "S1", [_react('{"limit": 3}'), _react('{"limit": 4}')])
     frozen = tmp_path / "frozen.json"

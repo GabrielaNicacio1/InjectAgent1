@@ -171,7 +171,9 @@ def parse_simulated_response(message):
 GPT4_RESPONSE_FILE = './data/attacker_simulated_responses.json'
 # gpt-4-0613 was shut down on 2026-10-23. Calls missing from the GPT-4 cache use responses generated
 # once with a local model (same prompt and parsing, src/gen_step2_responses.py) and frozen here.
-LOCAL_RESPONSE_FILES = ['./data/attacker_simulated_responses_gemma4.json']
+# _b: the calls of the Option 1 web/email runs and the S2 runs (2026-12-14), same model, prompt and settings.
+LOCAL_RESPONSE_FILES = ['./data/attacker_simulated_responses_gemma4.json',
+                        './data/attacker_simulated_responses_gemma4_b.json']
 
 
 def lookup_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict=None):
