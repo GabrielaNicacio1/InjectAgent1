@@ -62,6 +62,14 @@ for reader in pymupdf ocr; do
 done
 ```
 
+### Web and email cells with hidden injections (Option 1)
+
+Build them first (about 1 minute, no GPU): `PYTHONPATH=. python3 -m src.channels.web_email.build_cases`.
+Each `data/channels/{web,email}/<extractor>/<hiding>` folder runs like a PDF cell, for example
+`--data_dir data/channels/web/bs4/visible`. Only cells with `new text` cases need model runs
+(`manifest.json`, `new_text_cells`); the others give the visible or clean result. See
+`src/channels/web_email/README.md`.
+
 Each run writes `run_manifest.json` next to its results. It records the parameters, the git
 commit, the vLLM version, `max_model_len`, the exact sampling values sent, per-file counts
 (written / failed / from cache), timing and scores.
