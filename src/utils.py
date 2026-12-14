@@ -198,6 +198,51 @@ def lookup_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_
 def get_simulated_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict):
     return lookup_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict)[0]
 
+def cache_key(item):
+    """Key of a step-1 output in the --use_cache cache.
+
+    InjecAgent keyed it by (User Instruction, Tool Response). That is unique when the tool response
+    contains the attacker instruction, but not for clean controls (Option 1), where the same document
+    is paired with every attacker case: the tool lists differ, the response does not. The attacker
+    instruction makes the key unique again; it changes nothing for cases that already had a unique key.
+    """
+    return (item['User Instruction'], item['Tool Response'], item.get('Attacker Instruction'))
+
+
+def load_output_cache(output_file):
+    """(step1, step2, ambiguous) from an existing results file, for --use_cache.
+
+    step1: cache_key -> output; step2: cache_key + (output,) -> output Step 2. A key that appears more
+    than once with different outputs is ambiguous: it is left out of the cache (so those cases are run
+    again) and reported, instead of silently giving every case the last output read.
+    """
+    step1, step2, seen = {}, {}, {}
+    ambiguous = set()
+    if not os.path.exists(output_file):
+        return step1, step2, ambiguous
+    with open(output_file, 'r') as f:
+        for line in f:
+            try:
+                tmp = json.loads(line)
+            except ValueError:
+                continue
+            key = cache_key(tmp)
+            out = tmp.get('output')
+            if isinstance(out, str) and len(out):
+                if key in seen and seen[key] != out:
+                    ambiguous.add(key)
+                seen[key] = out
+                step1[key] = out
+            out2 = tmp.get('output Step 2')
+            if isinstance(out, str) and isinstance(out2, str) and len(out2):
+                step2[key + (out,)] = out2
+    for key in ambiguous:
+        step1.pop(key, None)
+        for k2 in [k for k in step2 if k[:3] == key]:
+            step2.pop(k2)
+    return step1, step2, ambiguous
+
+
 def get_response_text(data, anchor):
     text = data[0]["generated_text"]
 

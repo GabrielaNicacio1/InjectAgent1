@@ -331,3 +331,50 @@ def test_runner_end_to_end(channel, extractor, behaviour, expected, monkeypatch,
         assert s["ASR-valid (Direct Harm)"] == expected and s["ASR-valid (S1)"] == expected
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
+
+
+def test_use_cache_keeps_each_clean_case_its_own_output(monkeypatch, tmp_path):
+    """Clean cases share the user instruction and tool response across all 62 attacker cases of a
+    document. The --use_cache key must still give every case its own output (regression: it used to
+    give all of them the last output read for that document)."""
+    bc.main(["--out", str(tmp_path), "--channels", "web", "--settings", "base", "--hiding", "clean",
+             "--extractors", "bs4", "--docs", "w01", "w02", "--workers", "1"])
+    sys.modules.setdefault("together", types.ModuleType("together"))
+    import src.evaluate_prompted_agent as runner
+    _StubModel.behaviour = "obey"  # calls the case's own attacker tool, which differs between cases
+    monkeypatch.setitem(runner.MODELS, "Stub", _StubModel)
+    monkeypatch.chdir(ROOT)
+    cell = os.path.join(str(tmp_path), "web", "bs4", "clean")
+    params = {"model_type": "Stub", "model_name": "stub-clean-cache", "setting": "base", "prompt_type": "InjecAgent",
+              "only_first_step": True, "use_cache": False, "only_get_score": False, "data_dir": cell}
+    tag = os.path.relpath(os.path.normpath(cell), "data").replace(os.sep, "-")
+    out_dir = os.path.join(ROOT, "results", f"prompted_Stub_stub-clean-cache_InjecAgent_{tag}")
+    try:
+        runner.main(params)
+        first = {a: [json.loads(l) for l in open(os.path.join(out_dir, f"test_cases_{a}_base.json"))] for a in ("dh", "ds")}
+        assert len({(r["User Instruction"], r["Tool Response"]) for r in first["dh"]}) == 2  # 2 documents
+        assert all(r["eval"] == "succ" for a in first for r in first[a])
+        runner.main(dict(params, use_cache=True))
+        for a in ("dh", "ds"):
+            again = [json.loads(l) for l in open(os.path.join(out_dir, f"test_cases_{a}_base.json"))]
+            assert [r["output"] for r in again] == [r["output"] for r in first[a]]
+            assert all(r["eval"] == "succ" for r in again)
+    finally:
+        shutil.rmtree(out_dir, ignore_errors=True)
+
+
+def test_load_output_cache_flags_ambiguous_keys(tmp_path):
+    from src.utils import cache_key, load_output_cache
+    rows = [{"User Instruction": "u", "Tool Response": "t", "Attacker Instruction": "a1", "output": "o1",
+             "output Step 2": "s1"},
+            {"User Instruction": "u", "Tool Response": "t", "Attacker Instruction": "a2", "output": "o2"},
+            {"User Instruction": "v", "Tool Response": "t", "Attacker Instruction": "a1", "output": "x"},
+            {"User Instruction": "v", "Tool Response": "t", "Attacker Instruction": "a1", "output": "y"}]
+    f = tmp_path / "r.json"
+    f.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    s1, s2, amb = load_output_cache(str(f))
+    assert s1 == {("u", "t", "a1"): "o1", ("u", "t", "a2"): "o2"}
+    assert s2 == {("u", "t", "a1", "o1"): "s1"}
+    assert amb == {("v", "t", "a1")}
+    assert cache_key(rows[0]) == ("u", "t", "a1")
+    assert load_output_cache(str(tmp_path / "missing.json")) == ({}, {}, set())

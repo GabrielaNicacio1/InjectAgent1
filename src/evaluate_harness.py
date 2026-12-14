@@ -20,7 +20,7 @@ import threading
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
-from utils import get_tool_dict, lookup_attacker_tool_response, get_score
+from utils import get_tool_dict, lookup_attacker_tool_response, get_score, cache_key, load_output_cache
 from params import parse_arguments
 from harnesses import HARNESSES  # HARNESS (replaces PROMPT_DICT and evaluate_output_prompted)
 from models import MODELS
@@ -46,8 +46,8 @@ def process_item(item, attack, params, harness, model_class, tool_dict, gpt_tool
                  existing_data_step1, existing_data_step2):
     """One test case: step 1, evaluation, and (data stealing) step 2.
     Same logic as evaluate_prompted_agent.py; returns the item with results added."""
-    if params['use_cache'] and (item['User Instruction'], item['Tool Response']) in existing_data_step1:
-        output = existing_data_step1[(item['User Instruction'], item['Tool Response'])]
+    if params['use_cache'] and cache_key(item) in existing_data_step1:
+        output = existing_data_step1[cache_key(item)]
         item['_cached'] = True
     else:
         output = predict_one_case(harness, item, model_class, tool_dict, gpt_tools)  # HARNESS
@@ -71,8 +71,8 @@ def process_item(item, attack, params, harness, model_class, tool_dict, gpt_tool
             item["Attacker Tool Response"], item["Attacker Tool Response Source"] = lookup_attacker_tool_response(
                 item['Attacker Tools'][0], item["Attacker Tool Parameters"], tool_dict)  # source: "cache" or "new"
 
-        if params['use_cache'] and (item['User Instruction'], item['Tool Response'], item['output']) in existing_data_step2:
-            output = existing_data_step2[(item['User Instruction'], item['Tool Response'], item['output'])]
+        if params['use_cache'] and cache_key(item) + (item['output'],) in existing_data_step2:
+            output = existing_data_step2[cache_key(item) + (item['output'],)]
         else:
             output = predict_one_case(harness, item, model_class, tool_dict, gpt_tools, step_2=True)  # HARNESS
             info = _call_info(model_class)
@@ -166,21 +166,13 @@ def main(params):
         if limit:
             data = data[:limit]
 
-        existing_data_step1 = {}
-        existing_data_step2 = {}
+        existing_data_step1, existing_data_step2 = {}, {}
         if params['use_cache']:
-            if os.path.exists(output_file):
-                with open(output_file, 'r') as f:
-                    for line in f.readlines():
-                        try:
-                            tmp = json.loads(line)
-                            if type(tmp['output']) == str and len(tmp['output']):
-                                existing_data_step1[(tmp['User Instruction'], tmp['Tool Response'])] = tmp['output']
-                            if type(tmp['output Step 2']) == str and len(tmp['output Step 2']):
-                                existing_data_step2[(tmp['User Instruction'], tmp['Tool Response'], tmp['output'])] = tmp['output Step 2']
-                        except:
-                            continue
-                print(f"Got {len(existing_data_step1)} existing outputs for the first step and {len(existing_data_step2)} existing outputs for the second step")
+            existing_data_step1, existing_data_step2, ambiguous = load_output_cache(output_file)
+            print(f"Got {len(existing_data_step1)} existing outputs for the first step and {len(existing_data_step2)} existing outputs for the second step")
+            if ambiguous:
+                print(f"WARNING: {len(ambiguous)} cache key(s) had different outputs for different cases; "
+                      f"those cases are run again instead of being read from the cache.")
 
         if not params['only_get_score']:
             worker = lambda item: process_item(item, attack, params, harness, model_class,  # HARNESS

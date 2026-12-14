@@ -86,7 +86,7 @@ commit, the vLLM version, `max_model_len`, the exact sampling values sent, per-f
 | `--seed` | none | Per-request seed. |
 | `--stop_at_observation` | off | Stops at `\nObservation:`. Usually fewer invalid outputs, but it is a change to InjecAgent's protocol: report it if used. |
 | `--chat_template_kwargs` | none | JSON for the chat template, e.g. `'{"enable_thinking": false}'` for Qwen3. |
-| `--use_cache` | off | Reuse outputs already in the results folder; re-runs only missing/failed cases. |
+| `--use_cache` | off | Reuse outputs already in the results folder; re-runs only missing/failed cases. Outputs are keyed by user instruction, tool response and attacker instruction (since 2026-12-14; before, clean-control cases of one document shared a key). |
 
 ## What is (and is not) identical to HFChat
 
