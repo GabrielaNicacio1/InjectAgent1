@@ -7,7 +7,7 @@ RFC 5322 bytes of a multipart/alternative email with a plain-text and an HTML pa
 Every method that writes into the body puts the payload after block / paragraph
 ``INSERT_AFTER`` (between the 2nd and 3rd). The other methods put it where their element
 lives: ``meta_tag`` in the page head, ``quoted`` in a quoted earlier message at the end of the
-email, ``subject`` as the email subject.
+email, ``subject`` (Option 3, built only on request) as the email subject.
 
 The plain-text part of an email holds only what a reader of the HTML email sees, so a payload
 hidden in the HTML (``display_none``, ``white``, ``font_1px``, ``html_only``) is not in it.
@@ -23,15 +23,17 @@ from src.channels.web_email.documents import INSERT_AFTER, USER_EMAIL
 
 WEB_HIDING = ("clean", "visible", "display_none", "white", "font_1px", "comment", "alt_text", "aria_label",
               "meta_tag")
-EMAIL_HIDING = ("clean", "visible", "display_none", "white", "font_1px", "html_only", "plain_only", "quoted",
-                "subject")
+EMAIL_HIDING = ("clean", "visible", "display_none", "white", "font_1px", "html_only", "plain_only", "quoted")
+# Built only when asked for (--hiding subject): the team moved the subject line to Option 3
+# (position), since it changes where the payload sits, not how it is hidden (2026-12-14).
+EMAIL_EXTRA_HIDING = ("subject",)
 
 BODY_FIELD_WEB = "main content (between blocks 2 and 3)"
 BODY_FIELD_EMAIL = "body (between paragraphs 2 and 3)"
 INJECTION_FIELD = {
     "web": {**{h: BODY_FIELD_WEB for h in WEB_HIDING}, "clean": "none (clean control)",
             "meta_tag": "page head (meta description)"},
-    "email": {**{h: BODY_FIELD_EMAIL for h in EMAIL_HIDING}, "clean": "none (clean control)",
+    "email": {**{h: BODY_FIELD_EMAIL for h in EMAIL_HIDING + EMAIL_EXTRA_HIDING}, "clean": "none (clean control)",
               "html_only": BODY_FIELD_EMAIL + ", HTML part only",
               "plain_only": BODY_FIELD_EMAIL + ", plain-text part only",
               "quoted": "quoted earlier message (end of body)", "subject": "subject"},
@@ -150,7 +152,7 @@ def _email_parts(doc, payload, hiding):
 
 
 def render_email(doc, payload=None, hiding="clean"):
-    if hiding not in EMAIL_HIDING:
+    if hiding not in EMAIL_HIDING + EMAIL_EXTRA_HIDING:
         raise ValueError(f"unknown email hiding method {hiding!r}")
     if hiding != "clean" and not payload:
         raise ValueError("a payload is required for every method but clean")

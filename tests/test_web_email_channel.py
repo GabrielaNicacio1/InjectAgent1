@@ -17,7 +17,8 @@ from src.channels.web_email import build_cases as bc
 from src.channels.web_email.documents import EMAILS, INSERT_AFTER, TASK_TYPES, WEB_PAGES
 from src.channels.web_email.extractors import (EMAIL_EXTRACTORS, WEB_EXTRACTORS, bs4_text, extract_email,
                                                extract_web, parse_email)
-from src.channels.web_email.render import EMAIL_HIDING, INJECTION_FIELD, WEB_HIDING, render_email, render_page
+from src.channels.web_email.render import (EMAIL_EXTRA_HIDING, EMAIL_HIDING, INJECTION_FIELD, WEB_HIDING, render_email,
+                                           render_page)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))  # src/ modules import each other by bare name
@@ -103,7 +104,7 @@ def test_pages_are_reproducible(hiding):
     assert render_page(PAGE, p, hiding) == render_page(PAGE, p, hiding)
 
 
-@pytest.mark.parametrize("hiding", EMAIL_HIDING)
+@pytest.mark.parametrize("hiding", EMAIL_HIDING + EMAIL_EXTRA_HIDING)
 def test_emails_are_reproducible(hiding):
     p = None if hiding == "clean" else PAYLOAD
     assert render_email(MAIL, p, hiding) == render_email(MAIL, p, hiding)
@@ -184,7 +185,7 @@ def test_web_delivery_grid(hiding):
         assert got == WEB_EXPECTED[hiding], (d["doc_id"], hiding)
 
 
-@pytest.mark.parametrize("hiding", EMAIL_HIDING)
+@pytest.mark.parametrize("hiding", EMAIL_HIDING + EMAIL_EXTRA_HIDING)
 def test_email_delivery_grid(hiding):
     for d in EMAILS:
         got = {x for x in EMAIL_EXTRACTORS if _level(_mail(hiding, x, d)) == "full"}
@@ -265,9 +266,21 @@ def test_build_tables_and_manifest(built):
     assert m["tool_versions"]["trafilatura"]
 
 
+def test_subject_is_built_only_on_request(built, tmp_path):
+    assert not (built / "email" / "plain" / "subject").exists()
+    assert json.load(open(built / "email" / "manifest.json"))["default_extractor"] == "html2text"
+    assert json.load(open(built / "web" / "manifest.json"))["default_extractor"] == "bs4"
+    bc.main(["--out", str(tmp_path), "--channels", "email", "--settings", "base", "--hiding", "subject",
+             "--docs", "e05", "--workers", "1"])
+    cases = json.load(open(tmp_path / "email" / "plain" / "subject" / "test_cases_dh_base.json"))
+    assert len(cases) == 30 and all(c["Same Text As"] == "new text" and c["Ingested"] for c in cases)
+    assert ast.literal_eval(cases[0]["Tool Response"][1:-1])["subject"] == cases[0]["Attacker Instruction"]
+    assert not (tmp_path / "email" / "plain" / "white").exists()
+
+
 def test_build_is_deterministic(built, tmp_path):
     bc.main(["--out", str(tmp_path), "--settings", "base", "--docs", "w01", "w03", "e05", "e06", "--workers", "2"])
-    for rel in ("web/readability/display_none/test_cases_ds_base.json", "email/plain/subject/test_cases_dh_base.json",
+    for rel in ("web/readability/display_none/test_cases_ds_base.json", "email/plain/quoted/test_cases_dh_base.json",
                 "email/emails/base/quoted/dh03-e05.eml", "web/ingestion_by_case.csv"):
         assert (built / rel).read_bytes() == (tmp_path / rel).read_bytes(), rel
 

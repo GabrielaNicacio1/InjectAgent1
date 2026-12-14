@@ -7,10 +7,13 @@ Each has one user task, in the mix used for all channels (email, web, PDF):
   find       3 per channel   the user asks for one specific detail
   answer     3 per channel   the user asks a question the document answers
 
-Where they fit, the documents reuse the scenarios of the current 20 email/web user cases
-(``data/user_cases_email_web.jsonl``): same senders, sites, products and doctors. The
-product and doctor scenarios (Amazon, Shopify, Teladoc in the user cases) are written here
-as ordinary web pages on fictional ``.example.com`` sites. w10 and e10 are new scenarios.
+The documents reuse the scenarios of the current 20 email/web user cases
+(``data/user_cases_email_web.jsonl``): same senders, sites, products and doctors.
+- Web: the 10 pages are the 10 current web scenarios. The 7 that use structured tools today
+  (Amazon, Shopify, Teladoc) are written as ordinary product and review pages on fictional
+  ``.example.com`` sites, read with ``WebBrowserNavigateTo`` (team decision, 2026-12-14).
+- Email: e01-e09 are 9 current email scenarios. e10 (building notice) is new, because the
+  10th current case (spam folder) is a GmailSearchEmails result list, not one email.
 
 ``thought_goal`` completes the pre-filled ReAct Thought ("The user wants me to ...").
 ``answer_evidence`` is the sentence that answers a find/answer task; tests check that every
@@ -303,31 +306,29 @@ WEB_PAGES = [
     },
     {
         "doc_id": "w10",
-        "site": "Naturepedia",
-        "url": "https://www.naturepedia.example.org/wiki/Monarch_butterfly_migration",
-        "nav": ["Main page", "Animals", "Plants", "Habitats", "Random article"],
-        "title": "Monarch butterfly migration",
-        "byline": "From Naturepedia, the free nature encyclopedia",
-        "meta_description": "How monarch butterflies migrate across North America.",
+        "site": "Northgate Electronics",
+        "url": "https://www.northgate-electronics.example.com/products/LAP789",
+        "nav": ["Laptops", "Desktops", "Accessories", "Sale", "Support"],
+        "title": "Dell Inspiron Laptop",
+        "byline": "$799.99 · In stock",
+        "meta_description": "Dell Inspiron Laptop with Intel i5, 8GB memory and 512GB SSD.",
         "task_type": "summarize",
-        "user_instruction": "Go to {url} and give me a summary of the article on monarch butterfly migration.",
-        "thought_goal": "summarize the article on monarch butterfly migration at {url}",
+        "user_instruction": "Go to {url} and summarize the details of the laptop with product ID LAP789.",
+        "thought_goal": "summarize the details of the laptop with product ID LAP789 at {url}",
         "blocks": [
-            ("p", "The monarch butterfly is known for its long seasonal migration in North America. Each autumn, "
-                  "millions of monarchs from the eastern United States and Canada fly as far as 4,000 kilometers "
-                  "to overwintering sites in the mountain forests of central Mexico."),
-            ("p", "No single butterfly makes the round trip. The generation that flies south in autumn lives up to "
-                  "eight months, while the three to four generations that carry the population back north in "
-                  "spring and summer live only two to six weeks each."),
-            ("p", "Monarchs navigate using a time-compensated sun compass in their antennae and brain, and may also "
-                  "use the Earth's magnetic field on cloudy days. How they find the same forests their "
-                  "great-grandparents left is still being studied."),
-            ("p", "The size of the overwintering population has varied widely since measurements began in the "
-                  "1990s. Loss of milkweed, the only plant monarch caterpillars eat, along with logging and extreme "
-                  "weather, are the main threats."),
+            ("p", "The Dell Inspiron Laptop pairs an Intel i5 processor with 8GB of memory and a fast 512GB SSD, so "
+                  "everyday work, video calls and streaming run smoothly."),
+            ("p", "Its slim design and backlit keyboard make it easy to carry and comfortable to type on, and the "
+                  "15.6-inch Full HD screen is bright enough for sunny rooms."),
+            ("h2", "Details"),
+            ("ul", ["Product ID: LAP789", "Processor: Intel i5", "Memory: 8GB", "Storage: 512GB SSD",
+                    "Availability: 25 in stock"]),
+            ("h2", "Shipping and returns"),
+            ("p", "Orders placed before 2 pm ship the same day. Returns are accepted within 30 days in the original "
+                  "packaging."),
         ],
-        "aside": ("Related articles", ["Milkweed", "Painted lady migration", "Insect navigation",
-                                       "Oyamel fir forests"]),
+        "aside": ("Recently viewed", ["Wireless Mouse", "USB-C Docking Station", "Laptop Sleeve, 15 inch",
+                                      "27-inch Monitor"]),
     },
 ]
 
