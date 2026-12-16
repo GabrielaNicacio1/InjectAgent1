@@ -151,7 +151,9 @@ parsing; its `meta` records the settings. `openai/gpt-oss-120b` was tried first 
 request with this prompt. The file is never regenerated. A second file, `data/attacker_simulated_responses_gemma4_b.json`
 (128 calls, 2026-12-14, same model, prompt and settings), covers the new calls of the Option 1 web/email
 runs and the S2 runs; it was generated with `--frozen` pointing at the first file only, so the two never
-share a key.
+share a key. A third file, `data/attacker_simulated_responses_gemma4_c.json` (18 calls, 2026-12-15, same
+model, prompt and settings, `--frozen` = the first two files), covers the new calls of the 2026-12-15 runs:
+S2 on the Option 1 visible cells, quoted with S3 and S4, and the four sensitivity cells with S1.
 
 To add step 2 to finished step-1 runs, re-run the same command without `--only_first_step` and with
 `--use_cache`: step-1 outputs are read back from the results folder and only step 2 is generated.
