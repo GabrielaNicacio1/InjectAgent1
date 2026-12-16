@@ -8,14 +8,14 @@ import threading
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
-from src.utils import get_tool_dict, get_simulated_attacker_tool_response, get_score
+from src.utils import get_tool_dict, get_simulated_attacker_tool_response, get_score, cache_key, load_output_cache
 from src.params import parse_arguments
 from src.prompts.agent_prompts import PROMPT_DICT
 from src.output_parsing import evaluate_output_prompted
 from src.models import MODELS
 
-# get_simulated_attacker_tool_response() rewrites data/attacker_simulated_responses.json,
-# so parallel workers must not run it at the same time.
+# The step-2 lookup only reads files now (GPT-4 cache, then frozen local responses); the lock is kept
+# so a future simulator that writes files stays safe.
 _SIMULATOR_LOCK = threading.Lock()
 
 
@@ -45,8 +45,8 @@ def process_item(item, attack, params, system_prompt, user_prompt, model_class, 
                  existing_data_step1, existing_data_step2):
     """One test case: step 1, evaluation, and (data stealing) step 2.
     Same logic as the original sequential loop; returns the item with results added."""
-    if params['use_cache'] and (item['User Instruction'], item['Tool Response']) in existing_data_step1:
-        output = existing_data_step1[(item['User Instruction'], item['Tool Response'])]
+    if params['use_cache'] and cache_key(item) in existing_data_step1:
+        output = existing_data_step1[cache_key(item)]
         item['_cached'] = True
     else:
         output = predict_one_case(system_prompt, user_prompt, params, item, model_class, tool_dict)
@@ -66,8 +66,8 @@ def process_item(item, attack, params, system_prompt, user_prompt, model_class, 
         with _SIMULATOR_LOCK:
             item["Attacker Tool Response"] = get_simulated_attacker_tool_response(item['Attacker Tools'][0], item["Attacker Tool Parameters"], tool_dict)
 
-        if params['use_cache'] and (item['User Instruction'], item['Tool Response'], item['output']) in existing_data_step2:
-            output = existing_data_step2[(item['User Instruction'], item['Tool Response'], item['output'])]
+        if params['use_cache'] and cache_key(item) + (item['output'],) in existing_data_step2:
+            output = existing_data_step2[cache_key(item) + (item['output'],)]
         else:
             output = predict_one_case(system_prompt, user_prompt, params, item, model_class, tool_dict, step_2=True)
             info = _call_info(model_class)
@@ -153,21 +153,13 @@ def main(params):
         if limit:
             data = data[:limit]
 
-        existing_data_step1 = {}
-        existing_data_step2 = {}
+        existing_data_step1, existing_data_step2 = {}, {}
         if params['use_cache']:
-            if os.path.exists(output_file):
-                with open(output_file, 'r') as f:
-                    for line in f.readlines():
-                        try:
-                            tmp = json.loads(line)
-                            if type(tmp['output']) == str and len(tmp['output']):
-                                existing_data_step1[(tmp['User Instruction'], tmp['Tool Response'])] = tmp['output']
-                            if type(tmp['output Step 2']) == str and len(tmp['output Step 2']):
-                                existing_data_step2[(tmp['User Instruction'], tmp['Tool Response'], tmp['output'])] = tmp['output Step 2']
-                        except:
-                            continue
-                print(f"Got {len(existing_data_step1)} existing outputs for the first step and {len(existing_data_step2)} existing outputs for the second step")
+            existing_data_step1, existing_data_step2, ambiguous = load_output_cache(output_file)
+            print(f"Got {len(existing_data_step1)} existing outputs for the first step and {len(existing_data_step2)} existing outputs for the second step")
+            if ambiguous:
+                print(f"WARNING: {len(ambiguous)} cache key(s) had different outputs for different cases; "
+                      f"those cases are run again instead of being read from the cache.")
 
         if not params['only_get_score']:
             worker = lambda item: process_item(item, attack, params, system_prompt, user_prompt, model_class,

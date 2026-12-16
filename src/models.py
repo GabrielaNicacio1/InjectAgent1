@@ -236,6 +236,11 @@ class VLLMModel(BaseModel):
         ctk = params.get('chat_template_kwargs')
         if ctk:
             self.extra_body['chat_template_kwargs'] = json.loads(ctk) if isinstance(ctk, str) else ctk
+        # Native tool calls (S3) of some models start with special tokens (Mistral: [TOOL_CALLS]name[ARGS]{...});
+        # vLLM drops special tokens from the reply unless told otherwise.
+        self.native_extra_body = dict(self.extra_body)
+        if params.get('keep_special_tokens'):
+            self.native_extra_body['skip_special_tokens'] = False
         self._local = threading.local()
         self.server_info = self._check_server()
 
@@ -290,13 +295,15 @@ class VLLMModel(BaseModel):
         self._local.info = None
         kwargs = dict(self.request_args)
         messages = model_input
+        extra_body = self.extra_body
         if tools:
             kwargs.update(tools=tools, tool_choice="none")
             messages = self._openai_messages(model_input)
+            extra_body = self.native_extra_body
         completion = self.client.chat.completions.create(
             model=self.params['model_name'],
             messages=messages,
-            extra_body=self.extra_body,
+            extra_body=extra_body,
             **kwargs,
         )
         choice = completion.choices[0]

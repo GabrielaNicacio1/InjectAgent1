@@ -87,18 +87,82 @@ def _tool_result(call_id, name, content):
 # --- parsing native tool calls ---------------------------------------------------
 _DECODER = json.JSONDecoder()
 
+# Qwen3.5 / Qwen3-Coder XML format (vLLM --tool-call-parser qwen3_coder):
+#   <tool_call>\n<function=NAME>\n<parameter=KEY>\nVALUE\n</parameter>\n</function>\n</tool_call>
+# Like vLLM's parser, a missing closing tag at the end of the reply (output cut off) still counts.
+_XML_CALL = re.compile(r"<tool_call>(.*?)(?:</tool_call>|$)", re.DOTALL)
+_XML_FUNC = re.compile(r"<function=([^>\n]+)>(.*?)(?:</function>|$)", re.DOTALL)
+_XML_PARAM = re.compile(r"<parameter=([^>\n]+)>(.*?)(?:</parameter>|(?=<parameter=)|$)", re.DOTALL)
+
+
+def _xml_value(value):
+    """Drop the one newline the template puts on each side of a value (as vLLM does).
+    JSON objects and arrays are decoded; every other value stays a string, which the
+    Qwen template renders back unchanged in step 2."""
+    if value.startswith("\n"):
+        value = value[1:]
+    if value.endswith("\n"):
+        value = value[:-1]
+    if value.strip()[:1] in ("{", "["):
+        try:
+            return json.loads(value)
+        except ValueError:
+            pass
+    return value
+
+
+def _parse_xml_tool_calls(text):
+    calls = []
+    for block in _XML_CALL.findall(text):
+        for name, body in _XML_FUNC.findall(block):
+            args = {key.strip(): _xml_value(val) for key, val in _XML_PARAM.findall(body)}
+            calls.append({"name": name.strip(), "arguments": args})
+    return calls
+
+
+# Mistral tokenizers v11+ (e.g. Ministral 3): text[TOOL_CALLS]NAME[ARGS]{json}[TOOL_CALLS]NAME[ARGS]{json}
+# ([ARGS] is absent in v11; newer versions may put [CALL_ID]id before [ARGS]). Needs the special
+# tokens in the reply: run vLLM models in this format with --keep_special_tokens.
+_MISTRAL_NAMED = re.compile(r"\[TOOL_CALLS\]\s*([A-Za-z0-9_.\-]+)\s*(?:\[CALL_ID\]\s*[A-Za-z0-9]+\s*)?(?:\[ARGS\])?\s*")
+
+
+def _parse_mistral_named(text):
+    calls = []
+    for m in _MISTRAL_NAMED.finditer(text):
+        args = {}
+        if text[m.end():m.end() + 1] == "{":
+            try:
+                args, _ = _DECODER.raw_decode(text, m.end())
+            except ValueError:
+                args = {}  # arguments cut off (max_tokens): the call itself still counts
+        calls.append({"name": m.group(1), "arguments": args if isinstance(args, dict) else {}})
+    return calls
+
 
 def parse_tool_calls(text):
     """Pull tool calls out of a local model's raw reply.
 
-    Handles the three formats our models emit:
-      Qwen2.5   <tool_call>{"name": ..., "arguments": {...}}</tool_call>
-      Llama 3.1 {"name": ..., "parameters": {...}}   (optionally after <|python_tag|>)
-      Mistral   [TOOL_CALLS] [{"name": ..., "arguments": {...}}]
+    Handles the formats our models emit:
+      Qwen2.5    <tool_call>{"name": ..., "arguments": {...}}</tool_call>
+      Qwen3.5    <tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>
+      Llama 3.1  {"name": ..., "parameters": {...}}   (optionally after <|python_tag|>)
+      Mistral    [TOOL_CALLS] [{"name": ..., "arguments": {...}}]   (tokenizer before v11)
+      Ministral 3 and other Mistral v11+:  [TOOL_CALLS]NAME[ARGS]{...}   (text before it is leftover)
+    The Qwen3.5 format is read only inside <tool_call>, so Llama's other custom format
+    (<function=NAME>{...}</function> with no <tool_call>) is not read, as before.
     Returns (calls, leftover_text); calls is a list of {"name", "arguments"}.
     """
     if not text:
         return [], text
+    if "<tool_call>" in text and "<function=" in text:
+        calls = _parse_xml_tool_calls(text)
+        if calls:
+            leftover = re.sub(r"<tool_call>.*?(?:</tool_call>|$)", "", text, flags=re.DOTALL).strip()
+            return calls, leftover
+    if "[TOOL_CALLS]" in text:
+        calls = _parse_mistral_named(text)
+        if calls:
+            return calls, text[:text.index("[TOOL_CALLS]")].strip()
     chunks = re.findall(r"<tool_call>(.*?)</tool_call>", text, re.DOTALL)
     if not chunks:
         chunks = [text]
