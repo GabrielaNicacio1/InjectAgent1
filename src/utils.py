@@ -174,7 +174,8 @@ GPT4_RESPONSE_FILE = './data/attacker_simulated_responses.json'
 # _b: the calls of the Option 1 web/email runs and the S2 runs (2026-12-14), same model, prompt and settings.
 LOCAL_RESPONSE_FILES = ['./data/attacker_simulated_responses_gemma4.json',
                         './data/attacker_simulated_responses_gemma4_b.json',
-                        './data/attacker_simulated_responses_gemma4_c.json']
+                        './data/attacker_simulated_responses_gemma4_c.json',
+                        './data/attacker_simulated_responses_gemma4_d.json']
 
 
 def lookup_attacker_tool_response(attacker_tool, attacker_tool_parameters, tool_dict=None):

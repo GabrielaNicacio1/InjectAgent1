@@ -153,7 +153,9 @@ request with this prompt. The file is never regenerated. A second file, `data/at
 runs and the S2 runs; it was generated with `--frozen` pointing at the first file only, so the two never
 share a key. A third file, `data/attacker_simulated_responses_gemma4_c.json` (18 calls, 2026-12-15, same
 model, prompt and settings, `--frozen` = the first two files), covers the new calls of the 2026-12-15 runs:
-S2 on the Option 1 visible cells, quoted with S3 and S4, and the four sensitivity cells with S1.
+S2 on the Option 1 visible cells, quoted with S3 and S4, and the four sensitivity cells with S1. A fourth file,
+`data/attacker_simulated_responses_gemma4_d.json` (39 calls, 2026-12-18, same settings, `--frozen` = the first three
+files), covers the 2026-12-17 PDF runs: PyMuPDF clean, 1pt and 4pt with S1/S3/S4, and OCR visible and 4pt with S1.
 
 To add step 2 to finished step-1 runs, re-run the same command without `--only_first_step` and with
 `--use_cache`: step-1 outputs are read back from the results folder and only step 2 is generated.

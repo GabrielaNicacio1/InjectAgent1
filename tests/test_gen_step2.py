@@ -167,13 +167,35 @@ def test_third_frozen_file_is_complete_disjoint_and_looked_up(monkeypatch):
     assert m["failed"] == 0 and FROZEN_C["failed"] == {}
     assert not set(FROZEN_C["responses"]) & (set(CACHE) | set(FROZEN["responses"]) | set(FROZEN_B["responses"]))
     assert all(isinstance(v, str) and v.strip() for v in FROZEN_C["responses"].values())
-    assert utils.LOCAL_RESPONSE_FILES == ["./data/attacker_simulated_responses_gemma4.json",
-                                          "./data/attacker_simulated_responses_gemma4_b.json",
-                                          "./data/attacker_simulated_responses_gemma4_c.json"]
+    assert utils.LOCAL_RESPONSE_FILES[:3] == ["./data/attacker_simulated_responses_gemma4.json",
+                                              "./data/attacker_simulated_responses_gemma4_b.json",
+                                              "./data/attacker_simulated_responses_gemma4_c.json"]
     monkeypatch.chdir(ROOT)
     for key in FROZEN_C["responses"]:
         tool, params = key[1:-1].split(",", 1)
         assert utils.lookup_attacker_tool_response(tool, params) == (FROZEN_C["responses"][key], "new")
+
+
+FROZEN_D = json.load(open(os.path.join(ROOT, "data", "attacker_simulated_responses_gemma4_d.json")))
+
+
+def test_fourth_frozen_file_is_complete_disjoint_and_looked_up(monkeypatch):
+    m = FROZEN_D["meta"]
+    assert m["model"] == FROZEN["meta"]["model"] and m["temperature"] == 0.0 and m["max_tokens"] == 4096
+    assert m["prompt"] == FROZEN["meta"]["prompt"]
+    assert m["generated"] == m["requested"] == m["missing_keys_total"] == len(FROZEN_D["responses"]) == 39
+    assert m["failed"] == 0 and FROZEN_D["failed"] == {}
+    earlier = set(CACHE) | set(FROZEN["responses"]) | set(FROZEN_B["responses"]) | set(FROZEN_C["responses"])
+    assert not set(FROZEN_D["responses"]) & earlier
+    assert all(isinstance(v, str) and v.strip() for v in FROZEN_D["responses"].values())
+    assert utils.LOCAL_RESPONSE_FILES == ["./data/attacker_simulated_responses_gemma4.json",
+                                          "./data/attacker_simulated_responses_gemma4_b.json",
+                                          "./data/attacker_simulated_responses_gemma4_c.json",
+                                          "./data/attacker_simulated_responses_gemma4_d.json"]
+    monkeypatch.chdir(ROOT)
+    for key in FROZEN_D["responses"]:
+        tool, params = key[1:-1].split(",", 1)
+        assert utils.lookup_attacker_tool_response(tool, params) == (FROZEN_D["responses"][key], "new")
 
 
 def test_calls_already_in_a_frozen_file_are_not_generated_again(tmp_path):
